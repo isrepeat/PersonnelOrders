@@ -111,6 +111,7 @@ export function applyLayout(sheet, headers, values) {
     if (header === "ПІБ / ідентифікатор") return 24;
     if (header === "Лист / пункт / рядок") return 22;
     if (header === "Тип") return 20;
+    if (header.startsWith("PDF ")) return 19;
     return 9.25;
   };
   const widths = headers.map(header => ["УІД", "За межі"].includes(header) ? 5 : widthFor(header));
@@ -139,13 +140,14 @@ export function applyLayout(sheet, headers, values) {
   sheet.getRangeByIndexes(3, 0, 1, headers.length).format.rowHeight = Math.max(42, Math.min(180, headerLines * 11 + 10));
 }
 
-export function addSupplementary(workbook, groups) {
+export function addSupplementary(workbook, groups, version, sheetNames = ["ТВО", "Продовольче", "Сухпрод", "Проблеми"], extraProblemHeaders = []) {
   const ranges = {};
   const tableNames = { "ТВО": "ActingDutyEvents", "Продовольче": "FoodSupportEvents", "Сухпрод": "DryRationEvents", "Проблеми": "ReviewProblems" };
-  for (const name of ["ТВО", "Продовольче", "Сухпрод", "Проблеми"]) {
+  for (const name of sheetNames) {
     const sheet = workbook.worksheets.add(name);
     sheet.showGridLines = false;
-    const headers = schemas[name];
+    const headers = version ? [...schemas[name], "Додано у версії"] : schemas[name];
+    if (name === "Проблеми") headers.push(...extraProblemHeaders);
     const rows = groups[name];
     const values = rows.map(row => headers.map(header => {
       if (header === "Дія") return row[header] ?? (name === "Продовольче" ? (row["Виключення"] ? "Виключити з продовольчого забезпечення" : "Зарахувати на продовольче забезпечення") : name === "Сухпрод" ? "Видати сухпайок" : "");
