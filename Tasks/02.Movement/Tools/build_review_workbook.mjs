@@ -60,6 +60,17 @@ const nominativeRank = (record) => {
   return sourceRank ? rankMap.get(sourceRank) : record["Звання"];
 };
 const supplemental = prepareSupplementary(payload ?? {}, records, orderNumberText, orderDateText);
+const rationKey = (person, date) => `${String(person ?? "").trim().replace(/\s+/g, " ").toLocaleUpperCase("uk")}\t${date}`;
+const rationsByDeparture = new Map();
+for (const ration of supplemental["Сухпрод"]) {
+  if (ration["Установа"] && ration["Установа"] !== "А7383") continue;
+  const key = rationKey(ration["ПІБ"], ration["Початок"]);
+  const duration = ration["Тривалість"];
+  if (rationsByDeparture.has(key) && rationsByDeparture.get(key) !== duration) {
+    throw new Error(`Разные сроки сухпайка для ${ration["ПІБ"]} с ${ration["Початок"]}`);
+  }
+  rationsByDeparture.set(key, duration);
+}
 const workbook = Workbook.create();
 const palette = { "Список": "#1F4E78", "Відсутні": "#9E480E", "Прибули": "#548235" };
 const tableNames = { "Список": "RosterEvents", "Відсутні": "AbsenceEvents", "Прибули": "ArrivalEvents" };
@@ -82,6 +93,7 @@ for (const name of order) {
   const legacyHeaders = [...outputHeaders];
   const selected = name === "Список" ? ["Дія", "ПІБ", "ІПН", "УІД", "Зарахування", "Виключення", "Текст наказу"] : [...outputHeaders];
   if (name === "Відсутні") selected.splice(selected.length - 1, 0, "Додаткова інформація");
+  if (payload?.version) selected.push("Додано у версії");
   outputHeaders = selected.map(header => header.replace(".Продовольче", ".ПЗ"));
   const lastCol = String.fromCharCode(64 + outputHeaders.length);
   sheet.getRange(`A1:${lastCol}1`).merge();
@@ -111,7 +123,7 @@ for (const name of order) {
       const joined = action.startsWith("Зарахувати");
       return [record["Дія"], rank, record["ПІБ"], record["ІПН"], joined ? date : "", joined ? "" : date, joined ? "ІСТИНА" : "ЛОЖЬ", joined ? "ІСТИНА" : "ЛОЖЬ", joined ? foodDate : "", joined ? "" : foodDate, record["Підстава"], record["Супровідний документ"], record["Текст наказу"]];
     }
-    const arrival = action.startsWith("Прибув") || action.startsWith("Поновити") || action.includes("Закрити");
+    const arrival = /^(Прибув|Прибула|Поновити)/.test(action) || action.includes("Закрити");
     // При уточнении типа существующего события сохраняем его первичный приказ.
     const orderNumber = record["Вибуття.Наказ"] ?? orderNumberText;
     if (action.split(" | ").includes("Повернення до іншої частини")) {
@@ -131,13 +143,16 @@ for (const name of order) {
   values = values.map((row, index) => selected.map(header => {
     const record = recordsForSheet[index];
     const field = header.replace(".Продовольче", ".ПЗ");
+    if (header === "Додано у версії") return record[header] ?? payload.version;
     // Явные поля нужны для исправления ошибочного статуса без фиктивного прибытия.
     if (Object.hasOwn(record["Поля"] ?? {}, field)) return record["Поля"][field];
     return header === "Додаткова інформація" ? record[header] ?? "" : row[legacyHeaders.indexOf(header)] ?? "";
   }));
+  const adjustedFoodRows = [];
   // При каждом открытии и закрытии ПЗ обязательно рассчитывается по правилу пользователя.
   if (name === "Відсутні" || name === "Прибули") {
-    for (const row of values) {
+    for (const [index, row] of values.entries()) {
+      const record = recordsForSheet[index];
       for (const eventHeader of ["Вибуття", "Прибуття"]) {
         const eventIndex = outputHeaders.indexOf(eventHeader);
         const foodIndex = outputHeaders.indexOf(`${eventHeader}.ПЗ`);
@@ -146,6 +161,14 @@ for (const name of order) {
         const [day, month, year] = eventText.split(".").map(Number);
         const eventDay = new Date(Date.UTC(year, month - 1, day));
         row[foodIndex] = eventDay > orderDay ? eventText : nextDayText;
+        if (name === "Відсутні" && eventHeader === "Вибуття" && record["Подія"] === "Відрядження") {
+          const days = rationsByDeparture.get(rationKey(record["ПІБ"], eventText));
+          if (days) {
+            const baseDay = Math.max(eventDay.getTime(), nextDay.getTime());
+            row[foodIndex] = (baseDay - Date.UTC(1899, 11, 30)) / 86400000 + days;
+            adjustedFoodRows.push(index);
+          }
+        }
       }
     }
   }
@@ -182,6 +205,11 @@ for (const name of order) {
   sheet.getRange(`A1:${lastCol}1`).format.fill = "#5D5142";
   sheet.getRange(`A4:${lastCol}4`).format.fill = "#5D5142";
   for (let index = 0; index < values.length; index++) sheet.getRangeByIndexes(index + 4, 0, 1, outputHeaders.length).format.fill = index % 2 ? "#38342C" : "#302D25";
+  for (const index of adjustedFoodRows) {
+    const cell = sheet.getRangeByIndexes(index + 4, outputHeaders.indexOf("Вибуття.ПЗ"), 1, 1);
+    cell.format.fill = "#FFFF00";
+    cell.format.font.color = "#000000";
+  }
   sheet.getRange("A1").format.rowHeight = 25;
   const table = sheet.tables.add(`A4:${lastCol}${bottom}`, true, tableNames[name]);
   table.style = "TableStyleDark1";
@@ -198,7 +226,7 @@ for (const name of order) {
   }
 }
 
-const supplementaryRanges = addSupplementary(workbook, supplemental);
+const supplementaryRanges = addSupplementary(workbook, supplemental, payload?.version);
 workbook.recalculate();
 console.log((await workbook.inspect({ kind: "table", range: "Проблеми!A4:F10", include: "values,formulas", tableMaxRows: 7, tableMaxCols: 6 })).ndjson);
 console.log((await workbook.inspect({ kind: "match", searchTerm: "#REF!|#DIV/0!|#VALUE!|#NAME\\?|#N/A|#NUM!|#NULL!|#SPILL!|#CALC!", options: { useRegex: true, maxResults: 50 }, summary: "scan" })).ndjson);
