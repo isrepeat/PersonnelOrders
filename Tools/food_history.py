@@ -179,17 +179,21 @@ def audit_person(group, person, events, other_groups=(), prior_reports=()):
         exact = normal(event['name']) in aliases or bool(event.get('ipn') and event['ipn'] == person.get('ipn'))
         if exact and same_unit:
             matched.append(event)
-        elif same_unit and similar(event['name'], aliases):
+        elif same_unit and not person.get('verified_subdivision') and similar(event['name'], aliases):
             possible.append(event)
     # Близкие записи рассматриваются даже при наличии точных строк в другой дате.
     candidates = sorted({e['name'] for e in possible})
     variants = [e for e in matched + possible if normal(e['name']) != canonical]
     notes, conflicts, warnings = [], [], []
+    if person.get('verified_subdivision'):
+        notes.append(f'Повний ПІБ і підрозділ підтверджено за ШПО: {person["verified_subdivision"]}.')
     shpo_change = normal(person.get('source_name', person['name'])) != canonical
     if shpo_change:
         notes.append(f'ПІБ замінено за ШПО: {person["source_name"]} → {person["name"]}. ' + person.get('match_reason', ''))
     elif person.get('shpo_candidates'):
         warnings.append('ПІБ не замінено: неоднозначні кандидати ШПО — ' + '; '.join(p['name'] for p in person['shpo_candidates']) + '.')
+    elif person.get('match', '').startswith('Не знайдено'):
+        warnings.append('У ШПО не знайдено однозначного повного ПІБ; збережено дані рапорту, особа потребує перевірки.')
     if person.get('source_rank') != person['rank']:
         notes.append(f'Звання: у рапорті {person.get("source_rank")}, у ШПО {person["rank"]}.')
     if variants:

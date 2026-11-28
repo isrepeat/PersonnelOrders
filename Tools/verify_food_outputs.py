@@ -39,7 +39,8 @@ def verify(folder, workbook):
     for name, kind, table_name, last_col in [('Продовольче', 'removal', 'FoodReports', 'Q'), ('Сухпрод', 'dry', 'DryRations', 'Q')]:
         sheet = book[name]
         expected = [(group, person) for group in run['groups'] if (group['kind'] == 'dry' if kind == 'dry' else group['kind'] != 'dry') for person in group['people']]
-        assert sheet.tables[table_name].ref == f'B2:{last_col}{max(3, len(expected) + 2)}'
+        first_col = 'A' if sheet.cell(2, 1).value == 'Підрозділ' else 'B'
+        assert sheet.tables[table_name].ref == f'{first_col}2:{last_col}{max(3, len(expected) + 2)}'
         assert sheet.freeze_panes is None and sheet.sheet_view.showGridLines is False
         assert sheet.column_dimensions['A'].style
         for row, (group, person) in enumerate(expected, 3):
@@ -79,11 +80,13 @@ def verify(folder, workbook):
         for row in sheet:
             assert all(not (isinstance(cell.value, str) and cell.value.startswith(('#REF!', '#DIV/0!', '#VALUE!', '#NAME?', '#N/A', '#NUM!'))) for cell in row)
     for col, original in zip('ABCDFGHIJK', 'ABCDEFGHIJ'):
+        if col == 'A' and book['Сухпрод'].cell(2, 1).value == 'Підрозділ':
+            continue
         assert book['Сухпрод'].column_dimensions[col].width == reference['Сухпрод'].column_dimensions[original].width
     rules = [rule for group in book['Сухпрод'].conditional_formatting._cf_rules.values() for rule in group]
     if any(group['kind'] == 'dry' for group in run['groups']):
         assert any(rule.type == 'duplicateValues' for rule in rules)
-    assert book['Сухпрод'].tables['DryRations'].tableColumns[6].calculatedColumnFormula is not None
+    assert next(column for column in book['Сухпрод'].tables['DryRations'].tableColumns if column.name == 'Припинення').calculatedColumnFormula is not None
     for group in run['groups']:
         if not group['people']:
             continue

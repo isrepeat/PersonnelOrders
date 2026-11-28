@@ -207,7 +207,7 @@ for (const name of order) {
   for (let index = 0; index < values.length; index++) sheet.getRangeByIndexes(index + 4, 0, 1, outputHeaders.length).format.fill = index % 2 ? "#38342C" : "#302D25";
   for (const index of adjustedFoodRows) {
     const cell = sheet.getRangeByIndexes(index + 4, outputHeaders.indexOf("Вибуття.ПЗ"), 1, 1);
-    cell.format.fill = "#FFFF00";
+    cell.format.fill = "#FFF2CC";
     cell.format.font.color = "#000000";
   }
   sheet.getRange("A1").format.rowHeight = 25;

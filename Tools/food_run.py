@@ -118,6 +118,24 @@ def load_run(folder):
                     person['match'] += f'; звання в рапорті: {person["source_rank"]}'
             else:
                 person['match'] = 'Не знайдено однозначного повного ПІБ у ШПО; дані з фото'
+    if any(group.get('shpo_subdivision') for group in groups):
+        book = load_workbook(ROOT / 'Tools/ШПО.xlsx', read_only=True, data_only=True)
+        try:
+            rows = book['ОС'].iter_rows(values_only=True)
+            headers = next(rows)
+            columns = {name: headers.index(name) for name in ('ІПН', 'Прізвище, ім’я, по батькові', 'Підрозділ')}
+            subdivisions = {}
+            for row in rows:
+                key = (str(row[columns['ІПН']] or '').split('.')[0], normalized(str(row[columns['Прізвище, ім’я, по батькові']] or '')))
+                subdivisions.setdefault(key, set()).add(normalized(str(row[columns['Підрозділ']] or '')))
+            for group in groups:
+                expected = normalized(group.get('shpo_subdivision', ''))
+                for person in group['people']:
+                    key = (person.get('ipn', ''), normalized(person['name']))
+                    if expected and normalized(person['source_name']) == key[1] and subdivisions.get(key) == {expected}:
+                        person['verified_subdivision'] = group['shpo_subdivision']
+        finally:
+            book.close()
     references = sorted((TASK / 'Work').glob('*/РУХ_last_format_reference.xlsx'))
     if not references:
         raise FileNotFoundError('Отсутствует сохранённый образец оформления РУХ_last')

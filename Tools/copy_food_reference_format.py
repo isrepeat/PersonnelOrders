@@ -167,3 +167,5 @@ with zipfile.ZipFile(output, 'w', zipfile.ZIP_DEFLATED) as archive:
 print('Reference cell styles, exact column widths, duplicate rule and structured formula copied')
 from food_audit_format import apply_audit_format
 apply_audit_format(output)
+from food_subdivision_column import add_subdivision_column
+add_subdivision_column(output, root / 'Tools/ШПО.xlsx')
