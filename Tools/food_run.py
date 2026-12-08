@@ -28,7 +28,7 @@ def run_paths(folder):
     return day, source, TASK / 'Results' / folder, TASK / 'Work' / folder
 
 
-def order_for_date(day):
+def order_for_date(day, number=None):
     book = load_workbook(ROOT / 'Tools/Накази.xlsx', data_only=True)
     try:
         found = [(sheet, table) for sheet in book for table in sheet.tables.values() if table.name == 'tbOrders']
@@ -38,6 +38,8 @@ def order_for_date(day):
         left, top, right, bottom = range_boundaries(table.ref)
         rows = list(sheet.iter_rows(min_row=top + 1, max_row=bottom, min_col=left, max_col=right, values_only=True))
         matches = [row for row in rows if isinstance(row[0], datetime) and row[0].date() == day]
+        if number is not None:
+            matches = [row for row in matches if row[1] == number]
         if len(matches) != 1 or any(value is None for value in matches[0][:5]):
             raise ValueError(f'Нет однозначных полных реквизитов приказа на {day}')
         row = matches[0]
@@ -55,7 +57,7 @@ def load_run(folder):
     manifest = json.loads((work / 'reports.json').read_text(encoding='utf-8'))
     if manifest['source_folder'] != folder:
         raise ValueError('Рабочие данные относятся к другой папке Sources')
-    order = order_for_date(day)
+    order = order_for_date(day, manifest.get('order_number'))
     alf, ranks, _ = load_shpo()
     index = {}
     for ipn, name in alf.items():

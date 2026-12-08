@@ -22,6 +22,12 @@ if root.name == '2026.11.06':
         '00000. СЗЧ_через_БРЕЗ_новий_алгоритм_на 06.11.2026.xlsx',
         'Поіменний список рапортів СЗЧ (4).xlsm',
     ]
+if root.name == '2026.12.05':
+    names = [
+        'по ухвалам СЗЧешкі на 05.12.2026.xlsx',
+        '00000. СЗЧ_через_БРЕЗ_новий_алгоритм_на 05.12.2026.xlsx',
+        'Поіменний список рапортів СЗЧ (5).xlsm',
+    ]
 paths = [root / name for name in names] + [pathlib.Path(args.movement)]
 for path in paths:
     if not path.is_file():

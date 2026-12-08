@@ -97,6 +97,8 @@ def verify(folder, workbook):
         corrected = [path for path in (Path(run['results']) / 'Extracts/Исправленные основания').glob('*.docx') if f'- {group["reporter"]})' in path.name and operation in path.name]
         if corrected:
             outputs = corrected
+        if len(outputs) > 1:
+            outputs = [path for path in outputs if f'(вх. {group["incoming_number"].replace("/", "-")})' in path.stem]
         assert len(outputs) == 1
         output = outputs[0]
         assert output.name.startswith(f'{run["order"]["date"]} {run["order"]["number"]} ')

@@ -43,7 +43,7 @@ function table(sheet,address,name){
 function body(sheet,start,last,count){
  for(let i=0;i<count;i++)sheet.getRange(`${start}${i+10}:${last}${i+10}`).format.fill=(i+10)%2===0?colors.alternate:colors.row;
 }
-const source=s=>`${s.source.startsWith('00000.')?'БРЕЗ':s.source.startsWith('0000.')?'Суд':'Рапорты'}!${s.row}`;
+const source=s=>`${s.source===data.source_names[1]?'БРЕЗ':s.source===data.source_names[0]?'Суд':'Рапорты'}!${s.row}`;
 base(audit,'R',end+20,'Сверка всех зачислений за '+month);
 audit.getRange('A3').values=[[`Суд = ${data.source_names[0]} / Лист1`]];
 audit.getRange('A4').values=[[`БРЕЗ = ${data.source_names[1]} / Лист1`]];

@@ -33,6 +33,8 @@ def build_sections(folder, output=None):
         token = '{' + SLOTS[group['kind']] + ('_Ours' if own else '_Others') + '}'
         belonging = '[НАШИ]' if own else '[ЧУЖИЕ]'
         paths = [p for p in (Path(run['results']) / 'Extracts').glob('*.docx') if OPERATIONS[group['kind']] in p.name and belonging in p.name and f'- {group["reporter"]})' in p.name]
+        if len(paths) > 1:
+            paths = [p for p in paths if f'(вх. {group["incoming_number"].replace("/", "-")})' in p.stem]
         if len(paths) != 1:
             raise ValueError(f'Неоднозначная выписка: {group["reporter"]}, {group["kind"]}')
         with zipfile.ZipFile(paths[0]) as archive:

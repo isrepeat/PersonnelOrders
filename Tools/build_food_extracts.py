@@ -122,6 +122,9 @@ def build_extracts(folder, incoming_number=None):
         if re.search(r'\{[^{}]+\}', filename):
             raise ValueError(f'Незаполненные плейсхолдеры имени: {filename}')
         output = out / filename
+        same_operation = [item for item in run['groups'] if item['kind'] == group['kind'] and item['reporter'] == group['reporter']]
+        if len(same_operation) > 1:
+            output = output.with_stem(output.stem + ' (вх. ' + group['incoming_number'].replace('/', '-') + ')')
         if output.exists():
             raise FileExistsError(f'Существующая выписка должна быть сохранена перед заменой: {output}')
         document_xml = ET.tostring(doc._element, xml_declaration=True, encoding='UTF-8', standalone=True)
