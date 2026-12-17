@@ -29,7 +29,7 @@ def run_paths(folder):
 
 
 def order_for_date(day, number=None):
-    book = load_workbook(ROOT / 'Tools/Накази.xlsx', data_only=True)
+    book = load_workbook(Path('C:/WORK/Windows/Projects/ExcelPrototype/PROJECTS_EXCEL/workbook/Dependencies/Накази.xlsx'), data_only=True)
     try:
         found = [(sheet, table) for sheet in book for table in sheet.tables.values() if table.name == 'tbOrders']
         if len(found) != 1:
@@ -167,7 +167,7 @@ def load_run(folder):
                 reason = 'ПРОТИРІЧЧЯ. ' + ' '.join(absence + overlap)
                 run['problems'].append(dict(group={key: value for key, value in group.items() if key != 'people'},
                                             person=person, reason=reason))
-            elif group['military'] != 'А7383' and not person['audit']['history_rows']:
+            elif group['military'] != 'А7383' and (not person['audit']['history_rows'] or any('не покритий відкритим продовольчим зарахуванням' in message for message in person['audit']['conflicts'])):
                 reason = 'Не підтверджено продовольче забезпечення за історією РУХ. Сухпай не оформлено; потрібна перевірка зарахування. '
                 run['problems'].append(dict(group={key: value for key, value in group.items() if key != 'people'},
                                             person=person, reason=reason + person['audit']['notes']))

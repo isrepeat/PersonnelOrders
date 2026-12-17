@@ -63,6 +63,9 @@ def apply_versions(run, output):
     def assign(group, person):
         keys = record_keys(group['kind'], group['military'], group['start'], group.get('duration'),
                            '; '.join(group['source_pages']), [person['name'], person.get('source_name')], person.get('ipn'))
+        for previous_source in group.get('version_source_pages', []):
+            keys += record_keys(group['kind'], group['military'], group['start'], group.get('duration'),
+                                previous_source, [person['name'], person.get('source_name')], person.get('ipn'))
         found = [known[key] for key in keys if key in known]
         person['added_version'] = min(found, key=lambda value: int(value[1:])) if found else f'v{version}'
     for group in run['groups']:
