@@ -150,6 +150,7 @@ export function addSupplementary(workbook, groups, version, sheetNames = ["ТВ�
     if (name === "Проблеми") headers.push(...extraProblemHeaders);
     const rows = groups[name];
     const values = rows.map(row => headers.map(header => {
+      if (header === "Додано у версії") return row[header] || version;
       if (header === "Дія") return row[header] ?? (name === "Продовольче" ? (row["Виключення"] ? "Виключити з продовольчого забезпечення" : "Зарахувати на продовольче забезпечення") : name === "Сухпрод" ? "Видати сухпайок" : "");
       const value = row[header] ?? "";
       if (dateHeaders.has(header)) return serial(value);

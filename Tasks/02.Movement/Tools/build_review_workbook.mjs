@@ -1,3 +1,4 @@
+import { reviewActions } from "./review_actions.mjs";
 import fs from "node:fs/promises";
 import { dirname } from "node:path";
 import { spawnSync } from "node:child_process";
@@ -27,6 +28,18 @@ const parse = (line) => {
 };
 const headers = parse(lines[0]);
 const records = payload?.records || lines.slice(1).map(parse).map((cells) => Object.fromEntries(headers.map((header, index) => [header, cells[index] ?? ""])));
+for (const record of records) {
+  if (record["Лист"] !== "Прибули" || !record["Дія"].includes("Закрити ТП")) continue;
+  const basis = (record["Поля"]?.["Вибуття.Підстава"] ?? record["Підстава"] ?? "").trim();
+  if (basis && !/^наказ\s*№\s*\d+\s*,?\s*п\.\s*[\d.]+$/iu.test(basis)) continue;
+  const trips = records.filter(trip =>
+    trip["Лист"] === "Прибули" && /(?:Зарахувати|Прибув) у відрядження/.test(trip["Дія"]) &&
+    record["ІПН"] && String(trip["ІПН"]) === String(record["ІПН"]) &&
+    trip["Дата події"] === record["Дата події"]);
+  if (trips.length !== 1) continue;
+  const source = trips[0]["Поля"]?.["Прибуття.Підстава"] || trips[0]["Підстава"];
+  if (source) (record["Поля"] ??= {})["Вибуття.Підстава"] = source;
+}
 const leaveActions = new Map([
   ["Щорічна відпустка", "Вибув у щорічну відпустку"],
   ["Відпустка для лікування", "Вибув у відпустку для лікування"],
@@ -59,7 +72,16 @@ const nominativeRank = (record) => {
   const sourceRank = [...rankMap.keys()].find((candidate) => new RegExp(`(?:^|\\.\\s*)${candidate}\\s`, "i").test(text));
   return sourceRank ? rankMap.get(sourceRank) : record["Звання"];
 };
+// После ручной сверки в РУХ восстанавливаем незаполненные реквизиты из ШПО.
+const shpo = spawnSync("C:/Users/isrepeat/.cache/codex-runtimes/codex-primary-runtime/dependencies/python/python.exe",
+  [fileURLToPath(new URL("enrich_shpo.py", import.meta.url))],
+  { input: JSON.stringify({ records, tvo: payload?.tvo ?? [] }), encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+if (shpo.error || shpo.status !== 0) throw shpo.error ?? new Error(shpo.stderr);
+const enriched = JSON.parse(shpo.stdout);
+records.splice(0, records.length, ...enriched.records);
+if (payload?.tvo) payload.tvo = enriched.tvo;
 const supplemental = prepareSupplementary(payload ?? {}, records, orderNumberText, orderDateText);
+const statuses = reviewActions(records, supplemental);
 const rationKey = (person, date) => `${String(person ?? "").trim().replace(/\s+/g, " ").toLocaleUpperCase("uk")}\t${date}`;
 const rationsByDeparture = new Map();
 for (const ration of supplemental["Сухпрод"]) {
@@ -74,6 +96,13 @@ for (const ration of supplemental["Сухпрод"]) {
 const workbook = Workbook.create();
 const palette = { "Список": "#1F4E78", "Відсутні": "#9E480E", "Прибули": "#548235" };
 const tableNames = { "Список": "RosterEvents", "Відсутні": "AbsenceEvents", "Прибули": "ArrivalEvents" };
+function rosterGroup(record) {
+  const action = record["Дія"].replace(/^\[Зміна статусу\]\s*/, "");
+  if (action.startsWith("Зарахувати")) return 0;
+  if (/^Скас.*виключ/i.test(action)) return 2;
+  return 1;
+}
+
 const order = ["Список", "Відсутні", "Прибули"];
 
 for (const name of order) {
@@ -82,6 +111,7 @@ for (const name of order) {
   sheet.tabColor = palette[name];
   sheet.getRange("A1:Z1000").format.fill = "#262626";
   const recordsForSheet = records.filter((record) => record["Лист"] === name);
+  if (name === "Список") recordsForSheet.sort((a, b) => rosterGroup(a) - rosterGroup(b));
   const absenceHeaders = ["Дія", "Звання", "ПІБ", "ІПН", "Посада", "Подія", "Куди", "За межі", "Вибуття.Наказ", "Вибуття.Продовольче", "Вибуття", "Вибуття.Термін", "Вибуття.Дорога", "Прибуття.План", "Прибуття", "Прибуття.Продовольче", "Прибуття.Наказ", "Вибуття.Підстава", "Супровідний документ", "Прибуття.Підстава", "Текст наказу"];
   const arrivalHeaders = ["Дія", "Звання", "ПІБ", "Посада", "Звідки", "Прибуття.Наказ", "Прибуття.Продовольче", "Прибуття", "Прибуття.Термін", "Вибуття.План", "Вибуття", "Вибуття.Продовольче", "Вибуття.Наказ", "Прибуття.Підстава", "Супровідний документ", "Вибуття.Підстава", "Текст наказу"];
   const rosterHeaders = ["Дія", "Звання", "ПІБ", "ІПН", "Зарахування", "Виключення", "В строю", "На продовольчому", "Зараховано на продовольче", "Виключено з продовольчого", "Підстава", "Супровідний документ", "Текст наказу"];
@@ -117,7 +147,7 @@ for (const name of order) {
         : [record["Дія"], rank, record["ПІБ"], record["Посада"] || "", record["Звідки"] || "", orderNumberText, foodDate, date, "", "", "", "", "", record["Підстава"], record["Супровідний документ"], "", record["Текст наказу"]];
     }
     if (name === "Список") {
-      if (action.startsWith("Скасувати виключення")) {
+      if (rosterGroup(record) === 2) {
         return [record["Дія"], rank, record["ПІБ"], record["ІПН"], "", "", "ЛОЖЬ", "ЛОЖЬ", "", "", record["Підстава"], record["Супровідний документ"], record["Текст наказу"]];
       }
       const joined = action.startsWith("Зарахувати");
@@ -158,6 +188,10 @@ for (const name of order) {
         const foodIndex = outputHeaders.indexOf(`${eventHeader}.ПЗ`);
         const eventText = row[eventIndex];
         if (!/^\d{2}\.\d{2}\.\d{4}$/.test(eventText ?? "")) continue;
+        if (record["Продовольча дата"] === "НЕ ЗМІНЮВАТИ") {
+          row[foodIndex] = "";
+          continue;
+        }
         const [day, month, year] = eventText.split(".").map(Number);
         const eventDay = new Date(Date.UTC(year, month - 1, day));
         row[foodIndex] = eventDay > orderDay ? eventText : nextDayText;
@@ -185,6 +219,10 @@ for (const name of order) {
       }
     });
   }
+  values.forEach((row, i) => {
+    const status = statuses.get(recordsForSheet[i]);
+    if (status) row[0] = status;
+  });
   if (values.length) sheet.getRangeByIndexes(4, 0, values.length, outputHeaders.length).values = values;
   const bottom = Math.max(5, values.length + 4);
   sheet.getRange(`A4:${lastCol}${bottom}`).format.font = { name: "Arial", size: 11, color: "#FFFFFF" };
@@ -226,7 +264,9 @@ for (const name of order) {
   }
 }
 
-const supplementaryRanges = addSupplementary(workbook, supplemental, payload?.version);
+const displayGroups = Object.fromEntries(Object.entries(supplemental).map(([name, rows]) =>
+  [name, rows.map(row => statuses.has(row) ? { ...row, "Дія": statuses.get(row) } : row)]));
+const supplementaryRanges = addSupplementary(workbook, displayGroups, payload?.version);
 workbook.recalculate();
 console.log((await workbook.inspect({ kind: "table", range: "Проблеми!A4:F10", include: "values,formulas", tableMaxRows: 7, tableMaxCols: 6 })).ndjson);
 console.log((await workbook.inspect({ kind: "match", searchTerm: "#REF!|#DIV/0!|#VALUE!|#NAME\\?|#N/A|#NUM!|#NULL!|#SPILL!|#CALC!", options: { useRegex: true, maxResults: 50 }, summary: "scan" })).ndjson);
